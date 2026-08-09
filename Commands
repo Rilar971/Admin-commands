@@ -1,0 +1,849 @@
+---Key : AdminCommandsByH
+-- FlyGUI.lua (LocalScript, place in StarterPlayerScripts)
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+
+local player = Players.LocalPlayer
+local flying = false
+local noclipping = false
+local speedBoosted = false
+local invisible = false
+local godMode = false
+local verticalDirection = 0
+local bodyVelocity = nil
+local flyBodyGyro = nil
+local currentVelocity = Vector3.new(0, 0, 0)
+local noclipConnection = nil
+local healthConnection = nil
+
+local NORMAL_WALKSPEED = 16
+local BOOSTED_WALKSPEED = 50
+local GODMODE_HEALTH = 999999
+local CORRECT_KEY = "AdminCommandsByH"
+local FLY_ACCELERATION = 8
+local FLY_MAX_SPEED = 60
+local DEFAULT_GRAVITY = 196.2
+local MIN_GRAVITY = 0
+local MAX_GRAVITY = 400
+
+local COLOR_BG = Color3.fromRGB(18, 18, 22)
+local COLOR_PANEL = Color3.fromRGB(28, 28, 34)
+local COLOR_PANEL_LIGHT = Color3.fromRGB(38, 38, 46)
+local COLOR_ACCENT = Color3.fromRGB(99, 110, 250)
+local COLOR_ACCENT_DARK = Color3.fromRGB(70, 80, 210)
+local COLOR_ACCENT_ON = Color3.fromRGB(80, 210, 130)
+local COLOR_DANGER = Color3.fromRGB(235, 75, 75)
+local COLOR_TEXT = Color3.fromRGB(245, 245, 250)
+local COLOR_SUBTEXT = Color3.fromRGB(150, 150, 165)
+
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "FlyGui"
+screenGui.ResetOnSpawn = false
+screenGui.IgnoreGuiInset = true
+screenGui.Parent = player:WaitForChild("PlayerGui")
+
+local toggleButton = Instance.new("TextButton")
+toggleButton.Name = "ToggleButton"
+toggleButton.Size = UDim2.new(0, 58, 0, 58)
+toggleButton.Position = UDim2.new(1, -78, 0, 50)
+toggleButton.Text = ""
+toggleButton.BackgroundColor3 = COLOR_ACCENT
+toggleButton.AutoButtonColor = false
+toggleButton.ZIndex = 5
+toggleButton.Parent = screenGui
+
+local toggleCorner = Instance.new("UICorner")
+toggleCorner.CornerRadius = UDim.new(1, 0)
+toggleCorner.Parent = toggleButton
+
+local toggleGradient = Instance.new("UIGradient")
+toggleGradient.Color = ColorSequence.new({
+	ColorSequenceKeypoint.new(0, COLOR_ACCENT),
+	ColorSequenceKeypoint.new(1, COLOR_ACCENT_DARK),
+})
+toggleGradient.Rotation = 45
+toggleGradient.Parent = toggleButton
+
+local toggleStroke = Instance.new("UIStroke")
+toggleStroke.Color = Color3.fromRGB(255, 255, 255)
+toggleStroke.Transparency = 0.75
+toggleStroke.Thickness = 1.5
+toggleStroke.Parent = toggleButton
+
+local toggleIcon = Instance.new("TextLabel")
+toggleIcon.Size = UDim2.new(1, 0, 1, 0)
+toggleIcon.BackgroundTransparency = 1
+toggleIcon.Text = "⚙"
+toggleIcon.TextScaled = true
+toggleIcon.Font = Enum.Font.GothamBold
+toggleIcon.TextColor3 = COLOR_TEXT
+toggleIcon.ZIndex = 5
+toggleIcon.Parent = toggleButton
+
+local function addPressFeedback(btn)
+	local originalSize = btn.Size
+	btn.MouseButton1Down:Connect(function()
+		TweenService:Create(btn, TweenInfo.new(0.08), {
+			Size = UDim2.new(originalSize.X.Scale, originalSize.X.Offset - 4, originalSize.Y.Scale, originalSize.Y.Offset - 4)
+		}):Play()
+	end)
+	btn.MouseButton1Up:Connect(function()
+		TweenService:Create(btn, TweenInfo.new(0.12), {Size = originalSize}):Play()
+	end)
+end
+addPressFeedback(toggleButton)
+
+local keyOverlay = Instance.new("Frame")
+keyOverlay.Name = "KeyOverlay"
+keyOverlay.Size = UDim2.new(1, 0, 1, 0)
+keyOverlay.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+keyOverlay.BackgroundTransparency = 1
+keyOverlay.Visible = false
+keyOverlay.ZIndex = 10
+keyOverlay.Parent = screenGui
+
+local keyFrame = Instance.new("Frame")
+keyFrame.Name = "KeyFrame"
+keyFrame.Size = UDim2.new(0, 300, 0, 200)
+keyFrame.Position = UDim2.new(0.5, -150, 0.5, -100)
+keyFrame.BackgroundColor3 = COLOR_PANEL
+keyFrame.ZIndex = 11
+keyFrame.ClipsDescendants = true
+keyFrame.Parent = keyOverlay
+
+local keyFrameCorner = Instance.new("UICorner")
+keyFrameCorner.CornerRadius = UDim.new(0, 18)
+keyFrameCorner.Parent = keyFrame
+
+local keyFrameGradient = Instance.new("UIGradient")
+keyFrameGradient.Color = ColorSequence.new({
+	ColorSequenceKeypoint.new(0, COLOR_PANEL_LIGHT),
+	ColorSequenceKeypoint.new(1, COLOR_PANEL),
+})
+keyFrameGradient.Rotation = 90
+keyFrameGradient.Parent = keyFrame
+
+local keyFrameStroke = Instance.new("UIStroke")
+keyFrameStroke.Color = COLOR_ACCENT
+keyFrameStroke.Transparency = 0.6
+keyFrameStroke.Thickness = 1.5
+keyFrameStroke.Parent = keyFrame
+
+local keyIconBg = Instance.new("Frame")
+keyIconBg.Size = UDim2.new(0, 48, 0, 48)
+keyIconBg.Position = UDim2.new(0.5, -24, 0, 18)
+keyIconBg.BackgroundColor3 = COLOR_ACCENT
+keyIconBg.ZIndex = 11
+keyIconBg.Parent = keyFrame
+
+local keyIconCorner = Instance.new("UICorner")
+keyIconCorner.CornerRadius = UDim.new(1, 0)
+keyIconCorner.Parent = keyIconBg
+
+local keyIcon = Instance.new("TextLabel")
+keyIcon.Size = UDim2.new(1, 0, 1, 0)
+keyIcon.BackgroundTransparency = 1
+keyIcon.Text = "🔒"
+keyIcon.TextScaled = true
+keyIcon.ZIndex = 12
+keyIcon.Parent = keyIconBg
+
+local keyLabel = Instance.new("TextLabel")
+keyLabel.Size = UDim2.new(1, 0, 0, 24)
+keyLabel.Position = UDim2.new(0, 0, 0, 72)
+keyLabel.BackgroundTransparency = 1
+keyLabel.Text = "Admin Access"
+keyLabel.Font = Enum.Font.GothamBold
+keyLabel.TextSize = 19
+keyLabel.TextColor3 = COLOR_TEXT
+keyLabel.ZIndex = 11
+keyLabel.Parent = keyFrame
+
+local keySubLabel = Instance.new("TextLabel")
+keySubLabel.Size = UDim2.new(1, 0, 0, 16)
+keySubLabel.Position = UDim2.new(0, 0, 0, 96)
+keySubLabel.BackgroundTransparency = 1
+keySubLabel.Text = "Enter your access key to continue"
+keySubLabel.Font = Enum.Font.Gotham
+keySubLabel.TextSize = 12
+keySubLabel.TextColor3 = COLOR_SUBTEXT
+keySubLabel.ZIndex = 11
+keySubLabel.Parent = keyFrame
+
+local keyBox = Instance.new("TextBox")
+keyBox.Size = UDim2.new(0.85, 0, 0, 42)
+keyBox.Position = UDim2.new(0.075, 0, 0, 122)
+keyBox.PlaceholderText = "Enter key..."
+keyBox.Text = ""
+keyBox.ClearTextOnFocus = false
+keyBox.Font = Enum.Font.Gotham
+keyBox.TextSize = 16
+keyBox.TextColor3 = COLOR_TEXT
+keyBox.PlaceholderColor3 = COLOR_SUBTEXT
+keyBox.BackgroundColor3 = COLOR_BG
+keyBox.ZIndex = 11
+keyBox.Parent = keyFrame
+
+local keyBoxCorner = Instance.new("UICorner")
+keyBoxCorner.CornerRadius = UDim.new(0, 10)
+keyBoxCorner.Parent = keyBox
+
+local keyBoxStroke = Instance.new("UIStroke")
+keyBoxStroke.Color = COLOR_SUBTEXT
+keyBoxStroke.Transparency = 0.7
+keyBoxStroke.Thickness = 1
+keyBoxStroke.Parent = keyBox
+
+local keyBoxPad = Instance.new("UIPadding")
+keyBoxPad.PaddingLeft = UDim.new(0, 12)
+keyBoxPad.Parent = keyBox
+
+local submitButton = Instance.new("TextButton")
+submitButton.Size = UDim2.new(0.85, 0, 0, 38)
+submitButton.Position = UDim2.new(0.075, 0, 0, 174)
+submitButton.Text = "Submit"
+submitButton.Font = Enum.Font.GothamBold
+submitButton.TextSize = 16
+submitButton.BackgroundColor3 = COLOR_ACCENT
+submitButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+submitButton.AutoButtonColor = false
+submitButton.ZIndex = 11
+submitButton.Parent = keyFrame
+
+local submitCorner = Instance.new("UICorner")
+submitCorner.CornerRadius = UDim.new(0, 10)
+submitCorner.Parent = submitButton
+addPressFeedback(submitButton)
+
+local closeButton = Instance.new("TextButton")
+closeButton.Size = UDim2.new(0, 28, 0, 28)
+closeButton.Position = UDim2.new(1, -14, 0, -14)
+closeButton.Text = "✕"
+closeButton.Font = Enum.Font.GothamBold
+closeButton.TextSize = 13
+closeButton.BackgroundColor3 = COLOR_DANGER
+closeButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+closeButton.AutoButtonColor = false
+closeButton.ZIndex = 12
+closeButton.Parent = keyFrame
+
+local closeCorner = Instance.new("UICorner")
+closeCorner.CornerRadius = UDim.new(1, 0)
+closeCorner.Parent = closeButton
+addPressFeedback(closeButton)
+
+local menuFrame = Instance.new("Frame")
+menuFrame.Name = "MenuFrame"
+menuFrame.Size = UDim2.new(0, 170, 0, 0)
+menuFrame.Position = UDim2.new(1, -190, 0, 120)
+menuFrame.BackgroundColor3 = COLOR_PANEL
+menuFrame.Visible = false
+menuFrame.ClipsDescendants = true
+menuFrame.ZIndex = 5
+menuFrame.Parent = screenGui
+
+local menuCorner = Instance.new("UICorner")
+menuCorner.CornerRadius = UDim.new(0, 16)
+menuCorner.Parent = menuFrame
+
+local menuGradient = Instance.new("UIGradient")
+menuGradient.Color = ColorSequence.new({
+	ColorSequenceKeypoint.new(0, COLOR_PANEL_LIGHT),
+	ColorSequenceKeypoint.new(1, COLOR_PANEL),
+})
+menuGradient.Rotation = 90
+menuGradient.Parent = menuFrame
+
+local menuStroke = Instance.new("UIStroke")
+menuStroke.Color = COLOR_ACCENT
+menuStroke.Transparency = 0.7
+menuStroke.Thickness = 1
+menuStroke.Parent = menuFrame
+
+local menuHeader = Instance.new("TextLabel")
+menuHeader.Name = "Header"
+menuHeader.Size = UDim2.new(1, 0, 0, 34)
+menuHeader.BackgroundTransparency = 1
+menuHeader.Text = "  ADMIN PANEL"
+menuHeader.TextXAlignment = Enum.TextXAlignment.Left
+menuHeader.Font = Enum.Font.GothamBold
+menuHeader.TextSize = 14
+menuHeader.TextColor3 = COLOR_ACCENT
+menuHeader.ZIndex = 5
+menuHeader.Parent = menuFrame
+
+local menuContent = Instance.new("Frame")
+menuContent.Name = "Content"
+menuContent.Size = UDim2.new(1, -20, 0, 0)
+menuContent.Position = UDim2.new(0, 10, 0, 38)
+menuContent.AutomaticSize = Enum.AutomaticSize.Y
+menuContent.BackgroundTransparency = 1
+menuContent.ZIndex = 5
+menuContent.Parent = menuFrame
+
+local layout = Instance.new("UIListLayout")
+layout.Padding = UDim.new(0, 6)
+layout.SortOrder = Enum.SortOrder.LayoutOrder
+layout.Parent = menuContent
+
+local menuBottomPad = Instance.new("UIPadding")
+menuBottomPad.PaddingBottom = UDim.new(0, 12)
+menuBottomPad.Parent = menuContent
+
+local BTN_OFF = Color3.fromRGB(42, 42, 50)
+
+local function makeButton(name, text, order)
+	local btn = Instance.new("TextButton")
+	btn.Name = name
+	btn.Size = UDim2.new(1, 0, 0, 40)
+	btn.Text = text
+	btn.Font = Enum.Font.GothamMedium
+	btn.TextSize = 14
+	btn.TextXAlignment = Enum.TextXAlignment.Left
+	btn.BackgroundColor3 = BTN_OFF
+	btn.TextColor3 = COLOR_TEXT
+	btn.AutoButtonColor = false
+	btn.LayoutOrder = order
+	btn.ZIndex = 5
+	btn.Parent = menuContent
+
+	local pad = Instance.new("UIPadding")
+	pad.PaddingLeft = UDim.new(0, 12)
+	pad.Parent = btn
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 10)
+	corner.Parent = btn
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = Color3.fromRGB(255, 255, 255)
+	stroke.Transparency = 0.92
+	stroke.Thickness = 1
+	stroke.Parent = btn
+
+	addPressFeedback(btn)
+	return btn
+end
+
+local flyButton = makeButton("FlyButton", "✈   Fly", 1)
+local speedButton = makeButton("SpeedButton", "⚡   Speed", 2)
+local noclipButton = makeButton("NoclipButton", "👻   Noclip", 3)
+local tpButton = makeButton("TpButton", "📍   TP: Spawn", 4)
+local invisButton = makeButton("InvisButton", "🫥   Invisible", 5)
+local godButton = makeButton("GodButton", "🛡   God Mode", 6)
+
+local gravityLabel = Instance.new("TextLabel")
+gravityLabel.Name = "GravityLabel"
+gravityLabel.Size = UDim2.new(1, 0, 0, 20)
+gravityLabel.BackgroundTransparency = 1
+gravityLabel.Text = "🌍  Gravity: " .. math.floor(DEFAULT_GRAVITY)
+gravityLabel.Font = Enum.Font.GothamMedium
+gravityLabel.TextSize = 13
+gravityLabel.TextXAlignment = Enum.TextXAlignment.Left
+gravityLabel.TextColor3 = COLOR_TEXT
+gravityLabel.LayoutOrder = 7
+gravityLabel.ZIndex = 5
+gravityLabel.Parent = menuContent
+
+local sliderTrack = Instance.new("Frame")
+sliderTrack.Name = "SliderTrack"
+sliderTrack.Size = UDim2.new(1, 0, 0, 24)
+sliderTrack.BackgroundColor3 = BTN_OFF
+sliderTrack.LayoutOrder = 8
+sliderTrack.ZIndex = 5
+sliderTrack.Parent = menuContent
+
+local sliderTrackCorner = Instance.new("UICorner")
+sliderTrackCorner.CornerRadius = UDim.new(1, 0)
+sliderTrackCorner.Parent = sliderTrack
+
+local sliderFill = Instance.new("Frame")
+sliderFill.Name = "SliderFill"
+sliderFill.Size = UDim2.new(DEFAULT_GRAVITY / MAX_GRAVITY, 0, 1, 0)
+sliderFill.BackgroundColor3 = COLOR_ACCENT
+sliderFill.ZIndex = 6
+sliderFill.Parent = sliderTrack
+
+local sliderFillCorner = Instance.new("UICorner")
+sliderFillCorner.CornerRadius = UDim.new(1, 0)
+sliderFillCorner.Parent = sliderFill
+
+local sliderKnob = Instance.new("Frame")
+sliderKnob.Name = "SliderKnob"
+sliderKnob.Size = UDim2.new(0, 20, 0, 20)
+sliderKnob.AnchorPoint = Vector2.new(0.5, 0.5)
+sliderKnob.Position = UDim2.new(DEFAULT_GRAVITY / MAX_GRAVITY, 0, 0.5, 0)
+sliderKnob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+sliderKnob.ZIndex = 7
+sliderKnob.Parent = sliderTrack
+
+local sliderKnobCorner = Instance.new("UICorner")
+sliderKnobCorner.CornerRadius = UDim.new(1, 0)
+sliderKnobCorner.Parent = sliderKnob
+
+local draggingSlider = false
+
+local function setGravityFromPercent(percent)
+	percent = math.clamp(percent, 0, 1)
+	local gravityValue = MIN_GRAVITY + (MAX_GRAVITY - MIN_GRAVITY) * percent
+
+	sliderFill.Size = UDim2.new(percent, 0, 1, 0)
+	sliderKnob.Position = UDim2.new(percent, 0, 0.5, 0)
+	gravityLabel.Text = "🌍  Gravity: " .. math.floor(gravityValue)
+
+	workspace.Gravity = gravityValue
+end
+
+local function updateFromInput(input)
+	local trackPos = sliderTrack.AbsolutePosition.X
+	local trackWidth = sliderTrack.AbsoluteSize.X
+	local percent = (input.Position.X - trackPos) / trackWidth
+	setGravityFromPercent(percent)
+end
+
+sliderTrack.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+		draggingSlider = true
+		updateFromInput(input)
+	end
+end)
+
+sliderKnob.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+		draggingSlider = true
+	end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+	if draggingSlider and (input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseMovement) then
+		updateFromInput(input)
+	end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+		draggingSlider = false
+	end
+end)
+
+local upButton = Instance.new("TextButton")
+upButton.Name = "UpButton"
+upButton.Size = UDim2.new(0, 62, 0, 62)
+upButton.Position = UDim2.new(1, -250, 1, -150)
+upButton.Text = "▲"
+upButton.Font = Enum.Font.GothamBold
+upButton.TextSize = 22
+upButton.BackgroundColor3 = COLOR_PANEL
+upButton.TextColor3 = COLOR_TEXT
+upButton.BackgroundTransparency = 0.05
+upButton.AutoButtonColor = false
+upButton.Visible = false
+upButton.Parent = screenGui
+
+local upCorner = Instance.new("UICorner")
+upCorner.CornerRadius = UDim.new(1, 0)
+upCorner.Parent = upButton
+
+local upStroke = Instance.new("UIStroke")
+upStroke.Color = COLOR_ACCENT
+upStroke.Transparency = 0.6
+upStroke.Parent = upButton
+
+local downButton = Instance.new("TextButton")
+downButton.Name = "DownButton"
+downButton.Size = UDim2.new(0, 62, 0, 62)
+downButton.Position = UDim2.new(1, -250, 1, -76)
+downButton.Text = "▼"
+downButton.Font = Enum.Font.GothamBold
+downButton.TextSize = 22
+downButton.BackgroundColor3 = COLOR_PANEL
+downButton.TextColor3 = COLOR_TEXT
+downButton.BackgroundTransparency = 0.05
+downButton.AutoButtonColor = false
+downButton.Visible = false
+downButton.Parent = screenGui
+
+local downCorner = Instance.new("UICorner")
+downCorner.CornerRadius = UDim.new(1, 0)
+downCorner.Parent = downButton
+
+local downStroke = Instance.new("UIStroke")
+downStroke.Color = COLOR_ACCENT
+downStroke.Transparency = 0.6
+downStroke.Parent = downButton
+
+local dragging = false
+local dragStart = nil
+local startPos = nil
+local menuOpen = false
+
+toggleButton.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+		dragging = true
+		dragStart = input.Position
+		startPos = toggleButton.Position
+	end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+	if dragging and (input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseMovement) then
+		local delta = input.Position - dragStart
+		toggleButton.Position = UDim2.new(
+			startPos.X.Scale, startPos.X.Offset + delta.X,
+			startPos.Y.Scale, startPos.Y.Offset + delta.Y
+		)
+	end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+		dragging = false
+	end
+end)
+
+local MENU_OPEN_SIZE = UDim2.new(0, 260, 0, 420)
+local MENU_OPEN_POS = UDim2.new(0.5, -130, 0.5, -210)
+
+local function openMenu()
+	local absPos = toggleButton.AbsolutePosition
+	local absSize = toggleButton.AbsoluteSize
+
+	menuFrame.Visible = true
+	menuFrame.Size = UDim2.new(0, absSize.X, 0, absSize.Y)
+	menuFrame.Position = UDim2.new(0, absPos.X, 0, absPos.Y)
+
+	TweenService:Create(menuFrame, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+		Size = MENU_OPEN_SIZE,
+		Position = MENU_OPEN_POS
+	}):Play()
+	menuOpen = true
+end
+
+local function closeMenu()
+	local absPos = toggleButton.AbsolutePosition
+	local absSize = toggleButton.AbsoluteSize
+
+	local tween = TweenService:Create(menuFrame, TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+		Size = UDim2.new(0, absSize.X, 0, absSize.Y),
+		Position = UDim2.new(0, absPos.X, 0, absPos.Y)
+	})
+	tween:Play()
+	tween.Completed:Connect(function()
+		menuFrame.Visible = false
+	end)
+	menuOpen = false
+end
+
+local function openKeyOverlay()
+	keyOverlay.Visible = true
+	keyOverlay.BackgroundTransparency = 1
+	keyFrame.Size = UDim2.new(0, 260, 0, 170)
+	keyFrame.Position = UDim2.new(0.5, -130, 0.5, -85)
+	TweenService:Create(keyOverlay, TweenInfo.new(0.2), {BackgroundTransparency = 0.45}):Play()
+	TweenService:Create(keyFrame, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+		Size = UDim2.new(0, 300, 0, 200),
+		Position = UDim2.new(0.5, -150, 0.5, -100)
+	}):Play()
+end
+
+local function closeKeyOverlay()
+	TweenService:Create(keyOverlay, TweenInfo.new(0.15), {BackgroundTransparency = 1}):Play()
+	local tween = TweenService:Create(keyFrame, TweenInfo.new(0.15), {
+		Size = UDim2.new(0, 260, 0, 170),
+		Position = UDim2.new(0.5, -130, 0.5, -85)
+	})
+	tween:Play()
+	tween.Completed:Connect(function()
+		keyOverlay.Visible = false
+	end)
+end
+
+local unlocked = false
+
+toggleButton.MouseButton1Click:Connect(function()
+	if unlocked then
+		if menuOpen then
+			closeMenu()
+		else
+			openMenu()
+		end
+	else
+		openKeyOverlay()
+	end
+end)
+
+closeButton.MouseButton1Click:Connect(closeKeyOverlay)
+
+local function tryKey()
+	if keyBox.Text == CORRECT_KEY then
+		closeKeyOverlay()
+		unlocked = true
+		task.wait(0.16)
+		openMenu()
+	else
+		player:Kick("Incorrect key!")
+	end
+end
+
+submitButton.MouseButton1Click:Connect(tryKey)
+keyBox.FocusLost:Connect(function(enterPressed)
+	if enterPressed then
+		tryKey()
+	end
+end)
+
+local function setToggled(btn, on)
+	local target = on and COLOR_ACCENT_ON or BTN_OFF
+	TweenService:Create(btn, TweenInfo.new(0.15), {BackgroundColor3 = target}):Play()
+end
+
+local function startFlying()
+	local character = player.Character
+	if not character then return end
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	local rootPart = character:FindFirstChild("HumanoidRootPart")
+	if not humanoid or not rootPart then return end
+
+	flying = true
+	humanoid.PlatformStand = true
+	currentVelocity = Vector3.new(0, 0, 0)
+
+	bodyVelocity = Instance.new("BodyVelocity")
+	bodyVelocity.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
+	bodyVelocity.Velocity = Vector3.new(0, 0, 0)
+	bodyVelocity.Parent = rootPart
+
+	flyBodyGyro = Instance.new("BodyGyro")
+	flyBodyGyro.MaxTorque = Vector3.new(math.huge, math.huge, math.huge)
+	flyBodyGyro.P = 3000
+	flyBodyGyro.D = 100
+	flyBodyGyro.CFrame = rootPart.CFrame
+	flyBodyGyro.Parent = rootPart
+
+	upButton.Visible = true
+	downButton.Visible = true
+	flyButton.Text = "✈   Fly: ON"
+	setToggled(flyButton, true)
+end
+
+local function stopFlying()
+	flying = false
+	verticalDirection = 0
+	currentVelocity = Vector3.new(0, 0, 0)
+
+	local character = player.Character
+	if character then
+		local humanoid = character:FindFirstChildOfClass("Humanoid")
+		if humanoid then
+			humanoid.PlatformStand = false
+		end
+	end
+
+	if bodyVelocity then
+		bodyVelocity:Destroy()
+		bodyVelocity = nil
+	end
+	if flyBodyGyro then
+		flyBodyGyro:Destroy()
+		flyBodyGyro = nil
+	end
+
+	upButton.Visible = false
+	downButton.Visible = false
+	flyButton.Text = "✈   Fly"
+	setToggled(flyButton, false)
+end
+
+flyButton.MouseButton1Click:Connect(function()
+	if flying then
+		stopFlying()
+	else
+		startFlying()
+	end
+end)
+
+upButton.MouseButton1Down:Connect(function() verticalDirection = 1 end)
+upButton.MouseButton1Up:Connect(function() verticalDirection = 0 end)
+downButton.MouseButton1Down:Connect(function() verticalDirection = -1 end)
+downButton.MouseButton1Up:Connect(function() verticalDirection = 0 end)
+
+-- ===== FLY LOGIC (FULL DIRECTIONAL - FORWARD/BACK/STRAFE) =====
+RunService.RenderStepped:Connect(function(dt)
+	if not flying or not bodyVelocity then return end
+
+	local character = player.Character
+	if not character then return end
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	local rootPart = character:FindFirstChild("HumanoidRootPart")
+	if not humanoid or not rootPart then return end
+
+	local camera = workspace.CurrentCamera
+	local moveInput = humanoid.MoveDirection
+
+	local targetVelocity = Vector3.new(0, 0, 0)
+
+	if moveInput.Magnitude > 0.05 then
+		local camCFrame = camera.CFrame
+		local flatForward = Vector3.new(camCFrame.LookVector.X, 0, camCFrame.LookVector.Z)
+		local flatRight = Vector3.new(camCFrame.RightVector.X, 0, camCFrame.RightVector.Z)
+
+		if flatForward.Magnitude > 0.001 then flatForward = flatForward.Unit end
+		if flatRight.Magnitude > 0.001 then flatRight = flatRight.Unit end
+
+		local forwardAmount = moveInput:Dot(flatForward)
+		local rightAmount = moveInput:Dot(flatRight)
+
+		local pitchedForward = camCFrame.LookVector
+		targetVelocity = (pitchedForward * forwardAmount + flatRight * rightAmount) * FLY_MAX_SPEED
+	end
+
+	targetVelocity = targetVelocity + Vector3.new(0, verticalDirection * FLY_MAX_SPEED, 0)
+
+	currentVelocity = currentVelocity:Lerp(targetVelocity, math.clamp(FLY_ACCELERATION * dt, 0, 1))
+	bodyVelocity.Velocity = currentVelocity
+
+	flyBodyGyro.CFrame = CFrame.new(rootPart.Position, rootPart.Position + camera.CFrame.LookVector)
+end)
+
+speedButton.MouseButton1Click:Connect(function()
+	local character = player.Character
+	if not character then return end
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	if not humanoid then return end
+
+	speedBoosted = not speedBoosted
+	humanoid.WalkSpeed = speedBoosted and BOOSTED_WALKSPEED or NORMAL_WALKSPEED
+	speedButton.Text = speedBoosted and "⚡   Speed: ON" or "⚡   Speed"
+	setToggled(speedButton, speedBoosted)
+end)
+
+local function setNoclip(character, on)
+	for _, part in ipairs(character:GetDescendants()) do
+		if part:IsA("BasePart") then
+			part.CanCollide = not on
+		end
+	end
+end
+
+noclipButton.MouseButton1Click:Connect(function()
+	local character = player.Character
+	if not character then return end
+
+	noclipping = not noclipping
+	noclipButton.Text = noclipping and "👻   Noclip: ON" or "👻   Noclip"
+	setToggled(noclipButton, noclipping)
+
+	if noclipping then
+		setNoclip(character, true)
+		noclipConnection = RunService.Stepped:Connect(function()
+			if character then
+				setNoclip(character, true)
+			end
+		end)
+	else
+		setNoclip(character, false)
+		if noclipConnection then
+			noclipConnection:Disconnect()
+			noclipConnection = nil
+		end
+	end
+end)
+
+tpButton.MouseButton1Click:Connect(function()
+	local character = player.Character
+	if not character then return end
+	local rootPart = character:FindFirstChild("HumanoidRootPart")
+	if not rootPart then return end
+
+	local spawnLocation = workspace:FindFirstChildOfClass("SpawnLocation")
+	if spawnLocation then
+		rootPart.CFrame = spawnLocation.CFrame + Vector3.new(0, 5, 0)
+	else
+		rootPart.CFrame = CFrame.new(0, 10, 0)
+	end
+end)
+
+local function setInvisible(character, on)
+	for _, part in ipairs(character:GetDescendants()) do
+		if part:IsA("BasePart") and part.Name ~= "HumanoidRootPart" then
+			part.Transparency = on and 1 or 0
+		elseif part:IsA("Decal") then
+			part.Transparency = on and 1 or 0
+		end
+	end
+end
+
+invisButton.MouseButton1Click:Connect(function()
+	local character = player.Character
+	if not character then return end
+
+	invisible = not invisible
+	invisButton.Text = invisible and "🫥   Invisible: ON" or "🫥   Invisible"
+	setToggled(invisButton, invisible)
+	setInvisible(character, invisible)
+end)
+
+godButton.MouseButton1Click:Connect(function()
+	local character = player.Character
+	if not character then return end
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	if not humanoid then return end
+
+	godMode = not godMode
+	godButton.Text = godMode and "🛡   God: ON" or "🛡   God Mode"
+	setToggled(godButton, godMode)
+
+	if godMode then
+		humanoid.MaxHealth = GODMODE_HEALTH
+		humanoid.Health = GODMODE_HEALTH
+		healthConnection = humanoid.HealthChanged:Connect(function(newHealth)
+			if godMode and newHealth < GODMODE_HEALTH then
+				humanoid.Health = GODMODE_HEALTH
+			end
+		end)
+	else
+		humanoid.MaxHealth = 100
+		humanoid.Health = 100
+		if healthConnection then
+			healthConnection:Disconnect()
+			healthConnection = nil
+		end
+	end
+end)
+
+player.CharacterAdded:Connect(function(character)
+	flying = false
+	bodyVelocity = nil
+	noclipping = false
+	speedBoosted = false
+	invisible = false
+	godMode = false
+
+	flyButton.Text = "✈   Fly"
+	noclipButton.Text = "👻   Noclip"
+	speedButton.Text = "⚡   Speed"
+	invisButton.Text = "🫥   Invisible"
+	godButton.Text = "🛡   God Mode"
+
+	setToggled(flyButton, false)
+	setToggled(noclipButton, false)
+	setToggled(speedButton, false)
+	setToggled(invisButton, false)
+	setToggled(godButton, false)
+
+	if noclipConnection then
+		noclipConnection:Disconnect()
+		noclipConnection = nil
+	end
+	if healthConnection then
+		healthConnection:Disconnect()
+		healthConnection = nil
+	end
+	if flyBodyGyro then
+		flyBodyGyro:Destroy()
+		flyBodyGyro = nil
+	end
+end)
